@@ -11,7 +11,8 @@ function h(tag, props = {}, ...kids) {
   e.append(...kids.filter(k => k != null && k !== false));
   return e;
 }
-let kernel, voice, tab = 'ops', chat = [], micNote = 'Microphone off', editing = null;
+let mic = { active: false, level: 0, mode: '' }, talking = false, raf = 0;
+let kernel, voice, tab = 'home', chat = [], micNote = 'Microphone off', editing = null;
 
 // ---- dialog ----
 function ask(title, body, fields = [], okText = 'CONFIRM') {
@@ -116,30 +117,92 @@ const entries = (list) => (kernel.state[list] || []).map(x => h('div', { classNa
   h('span', {}, x.text + (x.date ? ' · ' + when(x.date) : '')),
   h('button', { onclick: () => guard(() => act('item.delete', { list, id: x.id }, { confirmText: `Delete "${x.text}"?` })) }, 'DELETE')));
 
-function ops() {
-  const s = kernel.state, open = s.tasks.filter(t => !t.done), faults = s.events.filter(e => e.status === 'quarantined').length;
-  const wave = h('div', { className: 'wave', 'aria-hidden': 'true' }, ...Array.from({ length: 42 }, (_, i) => { const b = h('i'); b.style.height = (5 + Math.abs(Math.sin(i * .72) * 22)) + 'px'; return b; }));
-  const upcoming = (s.appointments || []).filter(a => !a.date || a.date >= dayKey(Date.now())).sort((a, b) => String(a.date).localeCompare(String(b.date)));
-  const stat = (n, label) => [h('div', { className: 'stat' }, String(n)), h('div', { className: 'muted' }, label)];
-  const more = (label, fn) => h('button', { className: 'mini-btn', onclick: fn }, label);
+// Fixed artwork only: nothing typed by anyone is ever put through innerHTML.
+const art = (markup, cls) => { const e = h('span', { className: cls, 'aria-hidden': 'true' }); e.innerHTML = markup; return e; };
+const svg = (body, box = '0 0 24 24') => `<svg viewBox="${box}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round">${body}</svg>`;
+const ICON = {
+  home: svg('<path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/>'),
+  intel: svg('<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4"/>'),
+  memory: svg('<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>'),
+  ops: svg('<path d="M9 4H5v17h14V4h-4M9 2h6v4H9zM8 11l1 1 2-2M13 11h3M8 16l1 1 2-2M13 16h3"/>'),
+  system: svg('<circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/><circle cx="12" cy="12" r="7"/>'),
+  crown: svg('<path d="M8 30L4 10l12 9 8-14 8 14 12-9-4 20zM8 35h32"/>', '0 0 48 40'),
+};
+const panel = (title, cls, ...body) => h('section', { className: 'panel ' + cls }, h('h2', {}, ...[title].flat()), ...body);
+const EVENTS = { 'event.done': 'Action completed', 'event.denied': 'Action refused', 'event.failed': 'Action failed', 'approval.granted': 'Approval given',
+  'settings.saved': 'Settings saved', 'security.passcode.set': 'Passcode set', 'security.faceid.enrolled': 'Face ID enrolled', 'security.restart': 'System restarted', 'error': 'Error logged' };
+ICON.brain = svg('<path d="M12 4c-4-3-9 1-7 5-3 2-2 7 1 8 1 4 5 4 6 2 1 2 5 2 6-2 3-1 4-6 1-8 2-4-3-8-7-5zM12 4v15"/>');
+ICON.shield = svg('<path d="M12 2l8 3v6c0 6-4 9-8 11-4-2-8-5-8-11V5zM8 12l3 3 5-6"/>');
+ICON.lock = svg('<path d="M6 11h12v10H6zM8 11V7a4 4 0 018 0v4"/>');
+ICON.folder = svg('<path d="M3 6h7l2 3h9v10H3z"/>');
+ICON.globe = svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c6 6 6 12 0 18M12 3c-6 6-6 12 0 18"/>');
+ICON.chart = svg('<path d="M5 20v-7M12 20V4M19 20V9"/>');
+
+const DONE = { 'task.add': 'Task added', 'task.edit': 'Task edited', 'task.complete': 'Task completed', 'task.reopen': 'Task reopened', 'task.delete': 'Task deleted',
+  'memory.add': 'Memory saved', 'memory.edit': 'Memory corrected', 'memory.delete': 'Memory deleted', 'item.add': 'Entry added', 'item.delete': 'Entry deleted', 'spend.add': 'Expense logged' };
+const BARS = 31;
+function orbText() {
+  const faults = kernel.state.events.some(e => e.status === 'quarantined');
+  if (talking) return ['SPEAKING', mic.active ? 'TAP TO END' : 'TAP FOR VOICE'];
+  if (mic.active) return [mic.mode === 'listen' ? 'LISTENING' : mic.mode === 'test' ? 'MIC TEST' : 'STARTING', 'TAP TO END'];
+  return [faults ? 'ATTENTION' : 'OPERATIONAL', 'TAP FOR VOICE'];
+}
+// Bars follow the real microphone level in the mic test. Apple recognition and spoken replies expose no audio, so those are animated.
+function drawWave(t = 0) {
+  const bars = document.querySelectorAll('#wave i');
+  const live = talking || mic.active;
+  bars.forEach((b, i) => {
+    const env = Math.sin(Math.PI * (i + .5) / BARS) ** 1.4;
+    const move = .25 + .75 * Math.abs(Math.sin(t / 130 + i * 1.9) * Math.cos(t / 310 + i * .53));
+    const power = !live ? 0 : talking || mic.mode === 'listen' ? move : mic.level * (.5 + .5 * move);
+    b.style.height = Math.max(2, 34 * env * power) + 'px';
+  });
+  cancelAnimationFrame(raf);
+  if (live) raf = requestAnimationFrame(drawWave);
+}
+function paintOrb() {
+  const orb = $('#orb');
+  if (!orb) return;
+  const [state, hint] = orbText();
+  orb.classList.toggle('on', mic.active);
+  $('#orbstate').textContent = state;
+  $('#orbhint').textContent = hint;
+}
+
+const deadman = () => {
+  const button = (id, label, fn) => h('div', { className: 'hazard' }, h('div', { className: 'well' }, h('button', { id, onclick: (e) => e.isTrusted && guard(fn) }, label)));
+  return h('section', { className: 'panel deadman', 'aria-label': 'Project Deadman' },
+    button('red', 'MASTER WARNING', red), h('div', { className: 'dt' }, 'PROJECT', h('br'), 'DEADMAN'), button('black', 'MASTER CAUTION', black));
+};
+
+function home() {
+  const s = kernel.state, today = dayKey(Date.now());
+  const armed = !!(s.admin && s.faceId), apple = s.permissions.some(p => p.id === 'apple-speech' && !p.revoked);
+  const tasks = [...s.tasks.filter(t => !t.done).sort((a, b) => b.priority - a.priority), ...s.tasks.filter(t => t.done && dayKey(t.done) === today)].slice(0, 5);
+  const feed = s.audit.filter(a => EVENTS[a.what]).slice(-4).reverse();
+  const status = (icon, label, value, warn) => h('div', { className: 'st' }, art(ICON[icon], 'ico'), h('span', {}, label), h('b', { className: warn ? 'warn' : '' }, value));
+  const quick = (icon, label, fn) => h('button', { className: 'q', disabled: !fn, onclick: fn || (() => {}) }, art(ICON[icon], 'ico'), label, !fn && h('small', {}, 'SOON'));
+  const [state, hint] = orbText();
   return [
-    h('section', { className: 'hero' }, h('small', {}, 'COMMAND INTERFACE / 01'), h('h1', {}, faults ? 'ATTENTION REQUIRED' : 'SYSTEM STANDBY'),
-      h('p', {}, 'Awaiting your instruction. All external actions require your authorisation.'),
-      h('button', { id: 'orb', className: 'orb' + (voice.active ? ' on' : ''), onclick: () => guard(toggleVoice) }, voice.active ? 'END' : 'START VOICE'),
-      wave, h('p', { id: 'micnote' }, micNote)),
-    h('div', { className: 'eyebrow' }, 'Operational overview'),
-    h('section', { className: 'grid' },
-      card('Tasks', `${open.length} OPEN`, ...stat(open.length, 'Outstanding actions'), ...summary(open.map(t => t.title), 'No tasks yet.'), more('＋ Add task', () => go('tasks'))),
-      card('Diary', 'MANUAL', ...stat(upcoming.length, 'Upcoming appointments'), ...summary(upcoming.slice(0, 2).map(a => `${a.text} ${when(a.date)}`), 'No appointments yet.'), more('＋ Appointment', () => guard(() => addEntry('appointments', 'ADD APPOINTMENT', true)))),
-      card('Projects', null, ...stat((s.projects || []).length, 'Active projects'), ...summary((s.projects || []).map(x => x.text), 'No projects yet.'), more('＋ Add project', () => guard(() => addEntry('projects', 'ADD PROJECT')))),
-      card('Household', null, ...stat((s.household || []).length, 'Items tracked'), ...summary((s.household || []).map(x => x.text), 'No items yet.'), more('＋ Add item', () => guard(() => addEntry('household', 'HOUSEHOLD ITEM'))))),
-    card('Financial overview', 'NO BANK ACCESS', h('div', { className: 'row' }, h('div', {}, ...stat(money(), 'Manual spending entered')), more('＋ Log expense', () => guard(addSpend)))),
-    card('System status', `${faults} FAULTS`, h('div', { className: 'item' }, 'AI model: NOT INSTALLED'), h('div', { className: 'item' }, 'Notifications and phone calendar: NOT AVAILABLE'), h('div', { className: 'item' }, 'Autonomy: execute with approval')),
-    card('Project Deadman', null, h('div', { className: 'deadman' },
-      h('div', {}, h('div', { className: 'hazard' }, h('div', { className: 'well' }, h('button', { id: 'red', onclick: (e) => e.isTrusted && guard(red) }, 'MASTER WARNING'))), 'EMERGENCY SHUTDOWN'),
-      h('div', {}, h('div', { className: 'hazard' }, h('div', { className: 'well' }, h('button', { id: 'black', onclick: (e) => e.isTrusted && guard(black) }, 'MASTER CAUTION'))), 'TOTAL DESTRUCTION'))),
+    h('div', { className: 'mid' },
+      panel('System status', 'side', status('brain', 'AI ENGINE', 'NONE', true), status('shield', 'SECURITY', armed ? 'ARMED' : 'NOT SET', !armed), status('lock', 'NETWORK', apple ? 'APPLE' : 'LOCAL', apple), status('memory', 'STORAGE', 'LOCAL')),
+      h('button', { id: 'orb', className: 'orb' + (mic.active ? ' on' : ''), 'aria-label': 'Start or end voice', onclick: () => guard(toggleVoice) },
+        h('strong', {}, 'D.A.M.I.E.N.'), h('span', { id: 'wave', 'aria-hidden': 'true' }, ...Array.from({ length: BARS }, () => h('i'))),
+        h('em', { id: 'orbstate' }, state), h('small', { id: 'orbhint' }, hint)),
+      panel('Operating mode', 'side', ...['STANDARD', 'EXECUTIVE', 'INTELLIGENCE', 'TACTICAL', 'FOCUS'].map((m, i) =>
+        h('div', { className: 'md ' + (i ? 'off' : 'on'), title: i ? 'Not available yet' : 'Active' }, h('i'), m)))),
+    h('div', { className: 'row2' },
+      panel('Mission / tasks', 'tasks', ...(tasks.length ? tasks.map(t => h('div', { className: 'tk' },
+        h('button', { className: 'tick' + (t.done ? ' done' : ''), 'aria-label': (t.done ? 'Reopen ' : 'Complete ') + t.title, onclick: () => guard(() => act(t.done ? 'task.reopen' : 'task.complete', { id: t.id })) }),
+        h('span', {}, t.title), h('b', { className: t.done ? 'ok' : t.priority ? 'warn' : '' }, t.done ? 'DONE' : t.priority ? 'PRIORITY' : 'PENDING')))
+        : [h('button', { className: 'empty', onclick: () => go('ops') }, 'No tasks. Tap to add one.')])),
+      panel('Quick access', 'quick', h('div', { className: 'qg' }, quick('folder', 'FILES'), quick('globe', 'RESEARCH'), quick('chart', 'ANALYTICS'), quick('system', 'SETTINGS', () => go('system'))))),
+    panel([h('span', {}, 'Activity feed'), h('button', { className: 'all', onclick: () => go('system') }, 'VIEW ALL →')], 'activity',
+      ...(feed.length ? feed.map(a => h('div', { className: 'fd' }, h('small', {}, new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })), h('i'), h('span', {}, a.what === 'event.done' ? DONE[a.detail.split(' ')[0]] || EVENTS[a.what] : EVENTS[a.what]))) : [h('div', { className: 'none' }, 'Nothing yet.')])),
   ];
 }
+
+const intel = () => [panel('Intelligence centre', '', h('p', {}, 'IN DEVELOPMENT.'), h('p', { className: 'muted' }, 'No research, monitoring or outside information is connected.'))];
 
 function chatScreen() {
   return [card('Assistant communications', 'NO AI MODEL',
@@ -204,11 +267,10 @@ function memory() {
 
 function admin() {
   const s = kernel.state;
-  const name = h('input', { value: s.settings.name });
   const speak = h('input', { type: 'checkbox', checked: s.settings.speak });
   return [
-    h('div', { className: 'panel' }, h('h2', {}, 'SETTINGS'), h('label', {}, 'Your name', name), h('label', {}, speak, 'Speak replies (on-device voices only)'),
-      h('p', {}, h('button', { onclick: () => guard(() => kernel.change(d => { d.settings = { name: name.value.trim(), speak: speak.checked }; log(d, 'settings.saved'); })) }, 'SAVE'))),
+    h('div', { className: 'panel' }, h('h2', {}, 'SETTINGS'), h('label', {}, speak, 'Speak replies (on-device voices only)'),
+      h('p', {}, h('button', { onclick: () => guard(() => kernel.change(d => { d.settings.speak = speak.checked; log(d, 'settings.saved'); })) }, 'SAVE'))),
     h('div', { className: 'panel' }, h('h2', {}, 'ADMINISTRATOR'),
       h('p', {}, `Passcode: ${s.admin ? 'set' : 'NOT SET'} · Face ID: ${s.faceId ? 'enrolled' : 'NOT ENROLLED'}`),
       h('div', { className: 'row' },
@@ -280,29 +342,33 @@ function halted() {
 
 function render() {
   if (!kernel) return;
-  const screen = kernel.state.halted ? halted : { ops, chat: chatScreen, tasks, diary, memory, admin }[tab];
+  const screen = kernel.state.halted ? halted : { home, chat: chatScreen, intel, memory, ops: () => [...tasks(), ...diary()], system: admin }[tab];
+  const atHome = tab === 'home' && !kernel.state.halted;
+  $('#top').replaceChildren(...(atHome ? [deadman()] : []));
+  document.body.classList.toggle('home', tab === 'home' && !kernel.state.halted);
   $('#view').replaceChildren(...screen().filter(Boolean));
   $('#nav').hidden = $('#chat').hidden = kernel.state.halted;
   for (const b of $('#nav').children) b.classList.toggle('on', b.dataset.tab === tab);
+  drawWave();
 }
 
-function micState({ active, level, note }) {
+function micState({ active, level, note, mode = '' }) {
+  const changed = active !== mic.active || mode !== mic.mode;
+  mic = { active, level, mode };
   micNote = note;
   $('#mic').textContent = active ? '● MIC ACTIVE' : 'MIC OFF';
   $('#mic').classList.toggle('on', active);
-  const orb = $('#orb');
-  if (orb) {
-    orb.classList.toggle('on', active);
-    orb.style.setProperty('--level', level);
-    orb.textContent = active ? 'END' : 'START VOICE';
-    $('#micnote').textContent = note;
-  }
+  $('#micnote').textContent = note;
+  $('#micnote').hidden = note === 'Microphone off';
+  paintOrb();
+  if (changed) drawWave();
 }
 
-voice = createVoice({ onState: micState, onHeard: (t) => guard(() => command(t)) });
+voice = createVoice({ onSpeak: (v) => { talking = v; paintOrb(); drawWave(); }, onState: micState, onHeard: (t) => guard(() => command(t)) });
 const toggleVoice = async () => { if (voice.active) voice.stop(); else await startVoice(); };
+for (const b of $('#nav').children) b.prepend(art(ICON[b.dataset.tab], 'ico'));
 for (const b of $('#nav').children) b.onclick = () => go(b.dataset.tab);
-$('#micbtn').onclick = () => guard(toggleVoice);
+$('#chatbtn').onclick = () => go('chat');
 $('#chatForm').onsubmit = (e) => { e.preventDefault(); const text = $('#cmd').value; $('#cmd').value = ''; if (text.trim()) { if (tab !== 'chat') go('chat'); guard(() => command(text)); } };
 // Leaving the app ends the conversation.
 document.addEventListener('visibilitychange', () => { if (document.hidden && voice.active) voice.stop('Stopped: app left the foreground'); });

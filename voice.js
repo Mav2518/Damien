@@ -2,7 +2,7 @@
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 export const recognitionAvailable = !!Recognition;
 
-export function createVoice({ onState, onHeard }) {
+export function createVoice({ onState, onHeard, onSpeak = () => {} }) {
   let active = false, stream = null, rec = null, ctx = null, raf = 0, speaking = false, session = 0;
 
   function stop(reason = 'Microphone off') {
@@ -12,6 +12,7 @@ export function createVoice({ onState, onHeard }) {
     stream?.getTracks().forEach(t => t.stop()); stream = null;
     ctx?.close(); ctx = null;
     globalThis.speechSynthesis?.cancel();
+    onSpeak(false);
     onState({ active: false, level: 0, note: reason });
   }
 
@@ -33,18 +34,18 @@ export function createVoice({ onState, onHeard }) {
         rec.onerror = (e) => { if (!['no-speech', 'aborted'].includes(e.error)) stop(`Speech recognition failed: ${e.error}`); };
         rec.onend = () => setTimeout(listen, 300);
         listen();
-        onState({ active: true, level: 0, note: 'LISTENING (Apple speech recognition)' });
+        onState({ active: true, level: 0, note: 'LISTENING (Apple speech recognition)', mode: 'listen' });
       } else {
         // Local microphone test only: level meter, nothing recorded or sent.
         const s = await navigator.mediaDevices.getUserMedia({ audio: true });
         if (mine !== session) { s.getTracks().forEach(t => t.stop()); return; }
-        stream = s; ctx = new AudioContext();
+        stream = s; ctx = new AudioContext(); ctx.resume();
         const an = ctx.createAnalyser(); ctx.createMediaStreamSource(s).connect(an);
         const buf = new Uint8Array(an.fftSize);
         const tick = () => {
           an.getByteTimeDomainData(buf);
           const level = Math.min(1, Math.max(...buf.map(v => Math.abs(v - 128))) / 64);
-          onState({ active: true, level, note: 'MIC LIVE: level test only, no transcription' });
+          onState({ active: true, level, note: 'MIC LIVE: level test only, no transcription', mode: 'test' });
           raf = requestAnimationFrame(tick);
         };
         tick();
@@ -61,7 +62,8 @@ export function createVoice({ onState, onHeard }) {
     u.voice = local.find(v => /daniel|arthur/i.test(v.name)) || local[0];
     u.lang = 'en-GB'; u.rate = 0.95;
     speaking = true; rec?.abort();
-    u.onend = u.onerror = () => { speaking = false; listen(); };
+    u.onend = u.onerror = () => { speaking = false; onSpeak(false); listen(); };
+    onSpeak(true);
     synth.cancel(); synth.speak(u);
   }
 

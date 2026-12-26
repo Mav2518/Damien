@@ -1,5 +1,5 @@
 // Pure application logic: no DOM, no network. Testable in Node.
-export const VERSION = '0.1.0';
+export const VERSION = '0.2.0';
 
 export const freshState = () => ({
   rev: 0,

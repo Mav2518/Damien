@@ -7,19 +7,22 @@
 <meta name="referrer" content="no-referrer">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="DAMIEN">
-<meta name="theme-color" content="#14170f">
+<meta name="theme-color" content="#15180e">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="styles.css">
 <title>DAMIEN</title>
 </head>
 <body>
-<header class="top"><div class="brand"><div><div class="brandname">D.A.M.I.E.N.</div><div class="sub">PERSONAL INTELLIGENCE SYSTEM</div></div><div id="mic" class="status">MIC OFF</div></div></header>
+<div id="top"></div>
+<header class="panel hd"><img src="flag.png" alt="Union Flag" width="62" height="36"><div><h1>D.A.M.I.E.N.</h1><p>DISCIPLINED • ADAPTIVE • MULTI-FUNCTIONAL • INTELLIGENT • EXECUTIVE • NETWORKED</p></div></header>
 <main id="view"><p>Starting…</p></main>
-<div class="chat" id="chat"><form class="chatbox" id="chatForm"><input id="cmd" placeholder="Message D.A.M.I.E.N.…" autocomplete="off"><button type="button" id="micbtn" aria-label="Start or end voice">🎙</button><button>SEND</button></form></div>
+<div class="dock">
+<div class="panel chat" id="chat"><h2><span>D.A.M.I.E.N. ASSISTANT</span><span id="mic">MIC OFF</span></h2><p id="micnote" hidden></p><form class="chatbox" id="chatForm"><button type="button" id="chatbtn" aria-label="Open conversation">💬</button><input id="cmd" placeholder="Enter your instruction…" autocomplete="off"><button aria-label="Send">➤</button></form></div>
 <nav class="nav" id="nav">
-<button data-tab="ops"><strong>⌂</strong>OPS</button><button data-tab="chat"><strong>◉</strong>CHAT</button><button data-tab="tasks"><strong>☑</strong>TASKS</button><button data-tab="diary"><strong>▦</strong>DIARY</button><button data-tab="memory"><strong>◈</strong>MEMORY</button><button data-tab="admin"><strong>⚙</strong>ADMIN</button>
+<button data-tab="home">HOME</button><button data-tab="intel">INTELLIGENCE</button><button data-tab="memory">MEMORY</button><button data-tab="ops">OPERATIONS</button><button data-tab="system">SYSTEM</button>
 </nav>
+</div>
 <dialog id="dlg"></dialog>
 <script type="module" src="app.js"></script>
 </body>
