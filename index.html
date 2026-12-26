@@ -2,28 +2,177 @@
 <html lang="en-GB">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="DAMIEN">
-<meta name="theme-color" content="#15180e">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icon-180.png">
-<link rel="stylesheet" href="styles.css">
-<title>DAMIEN</title>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="D.A.M.I.E.N.">
+<title>D.A.M.I.E.N.</title>
+<style>
+:root{--bg:#14170f;--panel:rgba(48,55,32,.78);--line:#5d6b3a;--text:#d5d9bd;--dim:#8f9775;--green:#8fbf4f;--red:#e0352b}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:var(--bg);color:var(--text);font:14px ui-monospace,Menlo,monospace}
+body{-webkit-user-select:none;user-select:none;touch-action:manipulation}
+#app{position:fixed;left:0;top:0;width:100%;height:100%;display:flex;flex-direction:column;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px calc(env(safe-area-inset-bottom) + 6px)}
+#wave{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+#app>*{position:relative;z-index:1}
+.deadman{display:flex;justify-content:space-between}
+.hazard{width:78px;height:78px;padding:8px;border-radius:6px}
+.hazard.r{background:repeating-linear-gradient(45deg,#e0352b 0 8px,#111 8px 16px)}
+.hazard.b{background:repeating-linear-gradient(45deg,#d2b12b 0 8px,#111 8px 16px)}
+.hazard button{width:100%;height:100%;border-radius:50%;border:3px solid #000;color:#fff;font:bold 12px inherit;touch-action:none}
+.r button{background:#a3221a}.b button{background:#0b0b0b}
+.hazard button.held{transform:scale(.92);filter:brightness(1.6)}
+header{text-align:center}
+h1{font-size:24px;letter-spacing:5px}
+header svg{width:44px;height:22px;opacity:.75;margin-top:4px}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.view{display:none;flex:1;min-height:0;flex-direction:column;gap:8px}
+.view.on{display:flex}
+#home{justify-content:flex-end}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px}
+.panel small{display:block;color:var(--dim);font-size:11px;letter-spacing:1px;margin-bottom:4px}
+.scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:6px}
+.msg{padding:8px 10px;border-radius:6px;background:var(--panel);border:1px solid var(--line);max-width:88%;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;flex:none}
+.msg.me{align-self:flex-end;background:rgba(93,107,58,.6)}
+form{display:flex;gap:6px}
+input{flex:1;min-width:0;font:16px ui-monospace,Menlo,monospace;color:var(--text);background:#0e100a;border:1px solid var(--line);border-radius:6px;padding:10px}
+form button,nav button{font:bold 12px ui-monospace,Menlo,monospace;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+nav button.on{background:var(--line)}
+#toast{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 92px);text-align:center;background:#000d;border:1px solid var(--line);border-radius:6px;padding:8px;z-index:3;display:none}
+body.typing .deadman,body.typing header svg,body.typing nav{display:none}
+</style>
 </head>
 <body>
-<div id="top"></div>
-<header class="panel hd"><img src="flag.png" alt="Union Flag" width="62" height="36"><div><h1>D.A.M.I.E.N.</h1><p>DISCIPLINED • ADAPTIVE • MULTI-FUNCTIONAL • INTELLIGENT • EXECUTIVE • NETWORKED</p></div></header>
-<main id="view"><p>Starting…</p></main>
-<div class="dock">
-<div class="panel chat" id="chat"><h2><span>D.A.M.I.E.N. ASSISTANT</span><span id="mic">MIC OFF</span></h2><p id="micnote" hidden></p><form class="chatbox" id="chatForm"><button type="button" id="chatbtn" aria-label="Open conversation">💬</button><input id="cmd" placeholder="Enter your instruction…" autocomplete="off"><button aria-label="Send">➤</button></form></div>
-<nav class="nav" id="nav">
-<button data-tab="home">HOME</button><button data-tab="intel">INTELLIGENCE</button><button data-tab="memory">MEMORY</button><button data-tab="ops">OPERATIONS</button><button data-tab="system">SYSTEM</button>
-</nav>
+<canvas id="wave" aria-hidden="true"></canvas>
+<div id="app">
+  <div class="deadman">
+    <div class="hazard r"><button data-name="RED">RED</button></div>
+    <div class="hazard b"><button data-name="BLACK">BLACK</button></div>
+  </div>
+  <header>
+    <h1>D.A.M.I.E.N.</h1>
+    <svg viewBox="0 0 60 30" role="img" aria-label="Union flag"><path fill="#012169" d="M0 0h60v30H0z"/><path stroke="#fff" stroke-width="6" d="M0 0l60 30M60 0L0 30"/><path stroke="#C8102E" stroke-width="2" d="M0 0l60 30M60 0L0 30"/><path stroke="#fff" stroke-width="10" d="M30 0v30M0 15h60"/><path stroke="#C8102E" stroke-width="6" d="M30 0v30M0 15h60"/></svg>
+  </header>
+  <main>
+    <section class="view on" id="home">
+      <div class="grid">
+        <div class="panel"><small>STATUS</small><span id="state">STANDING BY</span></div>
+        <div class="panel"><small>NETWORK</small><span id="net"></span></div>
+        <div class="panel"><small>OPEN TASKS</small><span id="count">0</span></div>
+        <div class="panel"><small>AI LINK</small>NOT CONNECTED</div>
+      </div>
+    </section>
+    <section class="view" id="chat">
+      <div class="scroll" id="log" aria-live="polite"></div>
+      <form id="form"><input id="in" autocomplete="off" placeholder="Enter command" aria-label="Message"><button>SEND</button></form>
+    </section>
+    <section class="view" id="tasks"><div class="scroll" id="list"></div></section>
+  </main>
+  <nav>
+    <button class="on" data-view="home">HOME</button>
+    <button data-view="chat">CHAT</button>
+    <button data-view="tasks">TASKS</button>
+  </nav>
+  <div id="toast" role="status"></div>
 </div>
-<dialog id="dlg"></dialog>
-<script type="module" src="app.js"></script>
+<script>
+const $=s=>document.querySelector(s);
+const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{toast('Storage unavailable: not saved')}};
+let tasks=load('d.tasks',[]),notes=load('d.notes',[]),history_=load('d.chat',[]),thinking=false;
+
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(e.t);e.t=setTimeout(()=>e.style.display='none',2200)}
+function bubble(who,text){const d=document.createElement('div');d.className='msg '+who;d.textContent=text;$('#log').append(d);$('#log').scrollTop=1e9}
+function say(who,text){bubble(who,text);history_.push([who,text]);history_=history_.slice(-100);save('d.chat',history_)}
+function renderTasks(){
+  $('#count').textContent=tasks.length;
+  $('#list').replaceChildren(...(tasks.length?tasks:['No open tasks. In chat, type: add task check kit']).map((t,i)=>{const d=document.createElement('div');d.className='msg';d.textContent=tasks.length?(i+1)+'. '+t:t;return d}));
+}
+const numbered=a=>a.length?a.map((x,i)=>(i+1)+'. '+x).join('\n'):'None.';
+function reply(q){
+  let m;
+  if(/^help$/i.test(q))return 'Commands:\nadd task <text>\ntasks\ndone <number>\nnote <text>\nnotes\ndelete note <number>\ntime\ndate\nclear chat';
+  if(m=q.match(/^add task (.+)/i)){tasks.push(m[1]);save('d.tasks',tasks);renderTasks();return 'Task added.'}
+  if(/^tasks$/i.test(q))return numbered(tasks);
+  if(m=q.match(/^done (\d+)$/i)){const i=m[1]-1;if(!tasks[i])return 'No task with that number.';const [t]=tasks.splice(i,1);save('d.tasks',tasks);renderTasks();return 'Completed: '+t}
+  if(m=q.match(/^note (.+)/i)){notes.push(m[1]);save('d.notes',notes);return 'Note saved.'}
+  if(/^notes$/i.test(q))return numbered(notes);
+  if(m=q.match(/^delete note (\d+)$/i)){const i=m[1]-1;if(!notes[i])return 'No note with that number.';notes.splice(i,1);save('d.notes',notes);return 'Note deleted.'}
+  if(/^time$/i.test(q))return new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
+  if(/^date$/i.test(q))return new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  return 'No AI model connected, so I cannot answer that yet. Type help for commands.';
+}
+function setThinking(on){thinking=on;$('#state').textContent=on?'THINKING':'STANDING BY'}
+$('#form').onsubmit=e=>{
+  e.preventDefault();const q=$('#in').value.trim();if(!q||thinking)return;
+  $('#in').value='';say('me',q);setThinking(true);
+  setTimeout(()=>{
+    if(/^clear chat$/i.test(q)){history_=[];save('d.chat',[]);$('#log').replaceChildren()}else say('him',reply(q));
+    setThinking(false);
+  },900);
+};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button,.view').forEach(x=>x.classList.remove('on'));
+  b.classList.add('on');$('#'+b.dataset.view).classList.add('on');$('#log').scrollTop=1e9;
+});
+
+// Deadman controls: hold 1.5 s. No action is assigned yet.
+document.querySelectorAll('.hazard button').forEach(b=>{
+  let t;const stop=()=>{clearTimeout(t);b.classList.remove('held')};
+  b.onpointerdown=()=>{b.classList.add('held');t=setTimeout(()=>{stop();toast(b.dataset.name+' held. No action assigned.')},1500)};
+  b.onpointerup=b.onpointercancel=b.onpointerleave=stop;
+  b.oncontextmenu=e=>e.preventDefault();
+});
+
+// Screen lock: only the chat log and task list may scroll
+document.addEventListener('touchmove',e=>{
+  const s=e.target.closest('.scroll');
+  if(!s||s.scrollHeight<=s.clientHeight)e.preventDefault();
+},{passive:false});
+document.addEventListener('gesturestart',e=>e.preventDefault());
+
+// Keep the layout inside the visible area when the keyboard opens
+const vv=window.visualViewport;
+function fit(){if(!vv)return;$('#app').style.height=vv.height+'px';$('#app').style.top=vv.offsetTop+'px';$('#log').scrollTop=1e9}
+vv?.addEventListener('resize',fit);vv?.addEventListener('scroll',fit);
+$('#in').onfocus=()=>document.body.classList.add('typing');
+$('#in').onblur=()=>setTimeout(()=>{document.body.classList.remove('typing');scrollTo(0,0)},150);
+// Keep the keyboard open when SEND is tapped
+$('#form button').onpointerdown=e=>e.preventDefault();
+
+const net=()=>$('#net').textContent=navigator.onLine?'ONLINE':'OFFLINE';
+addEventListener('online',net);addEventListener('offline',net);net();
+
+// Waveform: faint green when dormant, strong pulsing red when thinking
+const c=$('#wave'),g=c.getContext('2d');let level=0,phase=0,last=0;
+function size(){const r=devicePixelRatio||1;c.width=c.clientWidth*r;c.height=c.clientHeight*r;g.setTransform(r,0,0,r,0,0)}
+addEventListener('resize',size);size();
+function draw(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  level+=((thinking?1:0)-level)*Math.min(dt*6,1);
+  phase+=dt*(1+level*6);
+  const w=c.clientWidth,h=c.clientHeight,pulse=.75+.25*Math.sin(now/130);
+  g.clearRect(0,0,w,h);
+  for(let k=0;k<3;k++){
+    g.beginPath();
+    for(let x=0;x<=w;x+=4){
+      const env=Math.sin(Math.PI*x/w),amp=(16+level*85*pulse)*(1-k*.25);
+      const y=h*.42+env*amp*Math.sin(x*(.022+k*.009)+phase*(1+k*.4));
+      x?g.lineTo(x,y):g.moveTo(x,y);
+    }
+    g.strokeStyle=level>.5?'#e0352b':'#8fbf4f';
+    g.globalAlpha=(.2+level*.7*pulse)*(1-k*.25);
+    g.lineWidth=1.5+level*2;g.stroke();
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+history_.forEach(([w,t])=>bubble(w,t));
+if(!history_.length)bubble('him','Standing by, Mav. Type help for commands.');
+renderTasks();
+</script>
 </body>
 </html>
