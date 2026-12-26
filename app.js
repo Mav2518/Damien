@@ -59,14 +59,14 @@ async function command(text) {
   let reply = r.reply;
   if (r.action) {
     const c = needsConfirm[r.action.type]?.(r.action.payload);
-    if (c) voice.say('That needs your approval.');
+    if (c) voice.say('That needs your approval.', kernel.state.settings.voice);
     if (!await act(r.action.type, r.action.payload, { actor: 'assistant', confirmText: c })) reply = 'Not saved. You did not approve it.';
   }
   answer(text, reply);
 }
 function answer(asked, reply) {
   chat = chat.concat({ me: true, text: asked }, { me: false, text: reply }).slice(-30);
-  if (kernel.state.settings.speak) voice.say(reply);
+  if (kernel.state.settings.speak) voice.say(reply, kernel.state.settings.voice);
 }
 
 async function startVoice() {
@@ -217,7 +217,7 @@ const intel = () => [panel('Intelligence centre', '', h('p', {}, 'IN DEVELOPMENT
 
 function chatScreen() {
   return [card('Assistant communications', 'NO AI MODEL',
-    h('div', { id: 'chatlog' }, h('div', { className: 'bubble' }, 'Ready. I follow set commands only: add task, complete, remember, brief me, list tasks.'),
+    h('div', { id: 'chatlog' }, h('div', { className: 'bubble' }, 'Ready. I am not an AI model. Ask "help" to see what I understand.'),
       ...chat.map(m => h('div', { className: 'bubble' + (m.me ? ' user' : '') }, h('pre', {}, m.text)))),
     h('button', { onclick: () => { if (kernel.state.settings.speak) voice.prime(); answer('Brief me', briefing(kernel.state)); render(); } }, 'BRIEF ME'))];
 }
@@ -279,9 +279,15 @@ function memory() {
 function admin() {
   const s = kernel.state;
   const speak = h('input', { type: 'checkbox', checked: s.settings.speak });
+  const found = voice.voices();
+  const pick = h('select', { id: 'voicepick', 'aria-label': 'Voice' }, ...found.map(v => h('option', { value: v.voiceURI }, v.name)));
+  if (found.some(v => v.voiceURI === s.settings.voice)) pick.value = s.settings.voice;
   return [
     h('div', { className: 'panel' }, h('h2', {}, 'SETTINGS'), h('label', {}, speak, 'Speak replies (on-device voices only)'),
-      h('p', {}, h('button', { onclick: () => guard(() => kernel.change(d => { d.settings.speak = speak.checked; log(d, 'settings.saved'); })) }, 'SAVE'))),
+      h('p', {}, found.length ? 'Voice' : 'No British voices reported yet. Leave this screen and come back.'), found.length > 0 && pick,
+      h('div', { className: 'row' },
+        found.length > 0 && h('button', { onclick: () => { voice.prime(); voice.say(`Good evening, ${s.settings.name}. All systems are in order.`, pick.value); } }, 'TEST VOICE'),
+        h('button', { onclick: () => guard(() => kernel.change(d => { d.settings.speak = speak.checked; if (pick.value) d.settings.voice = pick.value; log(d, 'settings.saved'); })) }, 'SAVE'))),
     h('div', { className: 'panel' }, h('h2', {}, 'ADMINISTRATOR'),
       h('p', {}, `Passcode: ${s.admin ? 'set' : 'NOT SET'} · Face ID: ${s.faceId ? 'enrolled' : 'NOT ENROLLED'}`),
       h('div', { className: 'row' },
@@ -377,10 +383,19 @@ function micState({ active, level, note, mode = '' }) {
 }
 
 voice = createVoice({ onSpeak: (v) => { talking = v; paintOrb(); drawWave(); }, onState: micState, onHeard: (t) => guard(() => command(t)) });
-const toggleVoice = async () => { if (voice.active) voice.stop(); else await startVoice(); };
+// Apple speech recognition does nothing in a Home Screen app, so do not pretend to listen there.
+const installed = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+function useKeyboardMic() {
+  if (voice.active) voice.stop();
+  if (tab !== 'chat' || taskMode) go('chat');
+  $('#micnote').textContent = 'I cannot listen here. Tap the microphone on your keyboard, speak, then tap ➤.';
+  $('#micnote').hidden = false;
+  $('#cmd').focus();   // must happen inside the tap or iOS will not show the keyboard
+}
+const toggleVoice = async () => { if (installed()) useKeyboardMic(); else if (voice.active) voice.stop(); else await startVoice(); };
 for (const b of $('#nav').children) b.prepend(art(ICON[b.dataset.tab], 'ico'));
 for (const b of $('#nav').children) b.onclick = () => go(b.dataset.tab);
-$('#chatbtn').onclick = () => go('chat');
+$('#chatbtn').onclick = () => installed() ? useKeyboardMic() : go('chat');
 $('#chatForm').onsubmit = (e) => { e.preventDefault(); if (kernel.state.settings.speak) voice.prime(); const text = $('#cmd').value; $('#cmd').value = ''; if (!text.trim()) return; if (asTask()) return guard(() => addTyped(text)); if (tab !== 'chat') go('chat'); guard(() => command(text)); };
 // Leaving the app ends the conversation.
 document.addEventListener('visibilitychange', () => { if (document.hidden && voice.active) voice.stop('Stopped: app left the foreground'); });

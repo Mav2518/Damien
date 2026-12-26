@@ -61,13 +61,19 @@ export function createVoice({ onState, onHeard, onSpeak = () => {} }) {
     if (synth && !synth.speaking) synth.speak(new SpeechSynthesisUtterance(''));
   }
 
+  // On-device British voices, the usual male ones first.
+  function voices() {
+    const rank = (v) => /daniel|arthur/i.test(v.name) ? 0 : 1;
+    return (globalThis.speechSynthesis?.getVoices() || []).filter(v => v.localService && v.lang.replace('_', '-') === 'en-GB').sort((a, b) => rank(a) - rank(b));
+  }
+
   // Speaks only with a voice that reports itself as on-device.
-  function say(text) {
+  function say(text, chosen) {
     const synth = globalThis.speechSynthesis;
-    const local = synth?.getVoices().filter(v => v.localService && v.lang.replace('_', '-') === 'en-GB') || [];
+    const local = voices();
     if (!local.length) return;
     const u = new SpeechSynthesisUtterance(text.replace(/•/g, ''));
-    u.voice = local.find(v => /daniel|arthur/i.test(v.name)) || local[0];
+    u.voice = local.find(v => v.voiceURI === chosen) || local[0];
     u.lang = 'en-GB'; u.rate = 0.95;
     speaking = true; rec?.abort();
     u.onend = u.onerror = () => { speaking = false; onSpeak(false); listen(); };
@@ -75,5 +81,5 @@ export function createVoice({ onState, onHeard, onSpeak = () => {} }) {
     synth.cancel(); synth.speak(u);
   }
 
-  return { start, stop, say, prime, get active() { return active; } };
+  return { start, stop, say, prime, voices, get active() { return active; } };
 }
