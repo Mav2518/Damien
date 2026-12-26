@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="DAMIEN">
+<meta name="theme-color" content="#14170f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="styles.css">
+<title>DAMIEN</title>
+</head>
+<body>
+<header class="top"><div class="brand"><div><div class="brandname">D.A.M.I.E.N.</div><div class="sub">PERSONAL INTELLIGENCE SYSTEM</div></div><div id="mic" class="status">MIC OFF</div></div></header>
+<main id="view"><p>Starting…</p></main>
+<div class="chat" id="chat"><form class="chatbox" id="chatForm"><input id="cmd" placeholder="Message D.A.M.I.E.N.…" autocomplete="off"><button type="button" id="micbtn" aria-label="Start or end voice">🎙</button><button>SEND</button></form></div>
+<nav class="nav" id="nav">
+<button data-tab="ops"><strong>⌂</strong>OPS</button><button data-tab="chat"><strong>◉</strong>CHAT</button><button data-tab="tasks"><strong>☑</strong>TASKS</button><button data-tab="diary"><strong>▦</strong>DIARY</button><button data-tab="memory"><strong>◈</strong>MEMORY</button><button data-tab="admin"><strong>⚙</strong>ADMIN</button>
+</nav>
+<dialog id="dlg"></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
