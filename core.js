@@ -1,5 +1,5 @@
 // Pure application logic: no DOM, no network. Testable in Node.
-export const VERSION = '0.2.0';
+export const VERSION = '0.2.2';
 
 export const freshState = () => ({
   rev: 0,
@@ -171,31 +171,84 @@ export function briefing(s, now = Date.now()) {
 
 // Rule-based command reader. This is NOT an AI model.
 // It returns a proposal; it has no route to approvals, admin, or the DEADMAN controls.
+// Dictation adds curly apostrophes, commas and politeness; strip those before matching.
+const tidy = (input) => {
+  let t = String(input).replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+  const lead = /^(?:(?:hey|hi|ok|okay|right|so|and|um|erm),? |damien,? |please,? |(?:can|could|would|will) you (?:please )?|i(?:'d| would) like (?:you )?to |i (?:want|need) you to )/i;
+  while (lead.test(t)) t = t.replace(lead, '');
+  return t.replace(/(?:,? (?:please|thanks|thank you|for me|damien))+$/i, '');
+};
+
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+function newTask(text, now, reminder) {
+  let title = text, due = null;
+  const d = title.match(/\s+(?:(today|tonight|tomorrow)|(?:on |this |next )(sunday|monday|tuesday|wednesday|thursday|friday|saturday))$/i);
+  if (d) {
+    const x = new Date(now);
+    if (d[1]) { if (/tomorrow/i.test(d[1])) x.setDate(x.getDate() + 1); }
+    else x.setDate(x.getDate() + ((DAYS.indexOf(d[2].toLowerCase()) - x.getDay() + 7) % 7 || 7));
+    due = dayKey(x); title = title.slice(0, d.index);
+  }
+  const when = due ? ` Due ${new Date(due + 'T12:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.` : '';
+  return { reply: `Task added: ${title}.${when}${reminder ? ' I cannot send notifications yet, so do check your list.' : ''}`,
+    action: { type: 'task.add', payload: { title, due, priority: false } } };
+}
+
+// Loose match so "I've called the bank" finds the task "call the bank".
+const FILLER = new Set(['the', 'a', 'an', 'my', 'to', 'that', 'task', 'one', 'some']);
+const keywords = (t) => t.toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !FILLER.has(w)).map(w => w.length > 4 ? w.replace(/(?:ing|ed)$/, '') : w);
+function completeTask(s, said) {
+  const q = keywords(said);
+  const hits = q.length ? s.tasks.filter(t => { const k = keywords(t.title); return !t.done && q.every(w => k.includes(w)); }) : [];
+  if (hits.length !== 1) return { reply: hits.length ? `${hits.length} tasks match that. Which one did you mean?` : 'I cannot find an open task matching that. Ask me what is on your list.' };
+  return { reply: `Marked complete: ${hits[0].title}. Nicely done.`, action: { type: 'task.complete', payload: { id: hits[0].id } } };
+}
+
 export function interpret(s, input, now = Date.now()) {
-  const text = String(input).trim().replace(/[.!?]+$/, '');
+  const text = tidy(input);
+  const low = text.toLowerCase();
+  const open = s.tasks.filter(t => !t.done);
   let m;
-  if ((m = text.match(/^(?:add|new) task:?\s+(.+)$/i)) || (m = text.match(/^remind me to\s+(.+)$/i))) {
-    let title = m[1], due = null;
-    const d = title.match(/\s+(today|tomorrow)$/i);
-    if (d) { const x = new Date(now); if (/tomorrow/i.test(d[1])) x.setDate(x.getDate() + 1); due = dayKey(x); title = title.slice(0, d.index); }
-    return { reply: `Task added: ${title}.${/^remind/i.test(text) ? ' I cannot send notifications yet, so check the Tasks screen.' : ''}`, action: { type: 'task.add', payload: { title, due, priority: false } } };
-  }
-  if ((m = text.match(/^(?:complete|finish|done)(?: task)?:?\s+(.+)$/i))) {
-    const q = m[1].toLowerCase();
-    const hits = s.tasks.filter(t => !t.done && t.title.toLowerCase().includes(q));
-    if (hits.length !== 1) return { reply: hits.length ? `${hits.length} tasks match that. Be more specific.` : 'I cannot find an open task matching that.' };
-    return { reply: `Marked complete: ${hits[0].title}.`, action: { type: 'task.complete', payload: { id: hits[0].id } } };
-  }
-  if ((m = text.match(/^remember(?: that)?\s+(.+)$/i)))
-    return { reply: 'Saved to memory.', action: { type: 'memory.add', payload: { text: m[1], kind: 'confirmed', source: 'told to assistant' } } };
-  if (/^(brief me|briefing|status report)$/i.test(text)) return { reply: briefing(s, now) };
-  if (/^(list|show)( my)? tasks$/i.test(text)) {
-    const o = s.tasks.filter(t => !t.done);
-    return { reply: o.length ? o.map(t => `• ${t.title}`).join('\n') : 'Nothing outstanding.' };
-  }
-  if (/^what do you remember$/i.test(text))
+
+  // Questions and requests for information come first, so they never change anything.
+  if (/^(?:brief me|(?:give me )?(?:a |my |the )?(?:morning |evening |daily )?(?:briefing|run ?down|update)|status report|what(?:'s| is| does) my day(?: look(?:ing)?)?(?: like)?|how(?:'s| is) my day(?: looking)?|what (?:have i got|do i have)(?: on)?(?: today| this morning)?)$/.test(low))
+    return { reply: briefing(s, now) };
+  if (/^(?:(?:list|show|read)(?: me)?(?: out)?(?: my)? (?:tasks|list|to[- ]?do list)|what(?:'s| is) (?:on my (?:to[- ]?do )?list|outstanding)|what are my tasks|what (?:do i (?:need|have)|have i got) (?:left )?to do(?: today)?|(?:is there )?anything outstanding)$/.test(low))
+    return { reply: open.length ? `You have ${open.length} outstanding:\n` + open.map(t => `• ${t.title}`).join('\n') : 'Nothing outstanding. Enjoy it while it lasts.' };
+  if (/^(?:what do you (?:remember|know)(?: about me)?|what have you (?:remembered|saved))$/.test(low))
     return { reply: s.memory.length ? s.memory.map(x => `• ${x.text} (${x.kind})`).join('\n') : 'Nothing has been saved.' };
-  return { reply: 'I do not understand that yet. This beta has no AI model. Try: "add task …", "complete …", "remember …", "brief me", "list tasks".' };
+
+  if ((m = text.match(/^(?:add|new|create)(?: a)? (?:new )?task(?: to|:)?\s+(.+)$/i))
+    || (m = text.match(/^(?:add|put|stick) (.+?) (?:to|on|onto) (?:my |the )?(?:(?:tasks?|to[- ]?do) ?)?(?:list|tasks)$/i)))
+    return newTask(m[1], now);
+  if ((m = text.match(/^(?:remind me to|don't let me forget to|(?:don't forget|remember) to)\s+(.+)$/i))) return newTask(m[1], now, true);
+  if ((m = text.match(/^(?:i(?: also)? (?:need|have|have got|ought) to|i(?:'ve)? got to|i must)\s+(?!know\b|see\b|hear\b|ask\b|tell you\b|say\b)(.+)$/i))) return newTask(m[1], now);
+
+  if ((m = text.match(/^(?:complete|finish|done|tick off|cross off)(?: the)?(?: task)?:?\s+(.+)$/i))
+    || (m = text.match(/^(?:mark|tick|cross) (.+?) (?:as )?(?:done|complete|completed|finished|off)$/i))
+    || (m = text.match(/^i(?:'ve| have)?(?: just| now)? (?:done|finished|completed|sorted)\s+(.+)$/i))
+    || (!/^(?:is|has|have|did|are|was|when|what)\b/i.test(text) && (m = text.match(/^(.+?) is (?:now )?(?:done|complete|completed|finished|sorted)$/i))))
+    return completeTask(s, m[1]);
+  // "I've called the bank" - only acted on if it matches exactly one open task.
+  if ((m = text.match(/^i(?:'ve| have)(?: just| now)? (\w+ed\b.*)$/i))) return completeTask(s, m[1]);
+
+  if ((m = text.match(/^(?:remember|make a note|take a note|note)(?: that|:)?\s+(.+)$/i)))
+    return { reply: 'Saved to memory.', action: { type: 'memory.add', payload: { text: m[1], kind: 'confirmed', source: 'told to assistant' } } };
+
+  // A little courtesy. Fixed replies, not conversation.
+  if (/^(?:hello|hi|hey|damien|good (?:morning|afternoon|evening))(?: damien)?$/i.test(String(input).trim().replace(/[.,!?]+$/, ''))) {
+    const h = new Date(now).getHours();
+    return { reply: `Good ${h < 12 ? 'morning' : h < 18 ? 'afternoon' : 'evening'}, ${s.settings.name}. You have ${open.length} task${open.length === 1 ? '' : 's'} outstanding. Say "brief me" for the detail.` };
+  }
+  if (/^(?:thanks|thank you|cheers|good job|well done)$/i.test(String(input).trim().replace(/[.,!?]+$/, '').replace(/,? damien$/i, '')))
+    return { reply: 'You are welcome.' };
+  if (/^how are you(?: today| doing)?$/.test(low)) return { reply: 'Operational, and remarkably untroubled. What do you need?' };
+  if (/^(?:what can you do|help|what can i say)$/.test(low))
+    return { reply: 'You can say things like: "I need to ring the dentist on Friday". "What is on my list?" "I have called the bank". "Make a note that the car is due in March". Or "brief me".' };
+  if (/^what(?:'s| is)?(?: the)? time(?: is it)?$/.test(low)) return { reply: `It is ${new Date(now).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.` };
+  if (/^what(?:'s| is)?(?: the)?(?: day| date)(?: is it| today)?(?: today)?$/.test(low)) return { reply: `It is ${new Date(now).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.` };
+
+  return { reply: 'I did not follow that. I am not an AI model, so I only understand certain requests. Ask me "what can you do" for examples.' };
 }
 
 const hex = (b) => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');

@@ -53,12 +53,20 @@ export function createVoice({ onState, onHeard, onSpeak = () => {} }) {
     } catch (err) { if (mine === session) stop(`Microphone unavailable: ${err.message}`); }
   }
 
+  globalThis.speechSynthesis?.getVoices();   // iOS loads the voice list lazily
+
+  // iOS only lets a page speak if speech first starts inside a tap. Call this from the tap.
+  function prime() {
+    const synth = globalThis.speechSynthesis;
+    if (synth && !synth.speaking) synth.speak(new SpeechSynthesisUtterance(''));
+  }
+
   // Speaks only with a voice that reports itself as on-device.
   function say(text) {
     const synth = globalThis.speechSynthesis;
     const local = synth?.getVoices().filter(v => v.localService && v.lang.replace('_', '-') === 'en-GB') || [];
     if (!local.length) return;
-    const u = new SpeechSynthesisUtterance(text);
+    const u = new SpeechSynthesisUtterance(text.replace(/•/g, ''));
     u.voice = local.find(v => /daniel|arthur/i.test(v.name)) || local[0];
     u.lang = 'en-GB'; u.rate = 0.95;
     speaking = true; rec?.abort();
@@ -67,5 +75,5 @@ export function createVoice({ onState, onHeard, onSpeak = () => {} }) {
     synth.cancel(); synth.speak(u);
   }
 
-  return { start, stop, say, get active() { return active; } };
+  return { start, stop, say, prime, get active() { return active; } };
 }

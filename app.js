@@ -99,7 +99,7 @@ CANCEL runs a local microphone level test instead.`, [], 'APPROVE');
 // ---- screens ----
 const card = (title, badge, ...body) => h('article', { className: 'panel' }, h('h2', {}, title, badge && h('span', { className: 'count' }, badge)), ...body);
 const summary = (lines, none) => lines.length ? lines.slice(-3).map(t => h('div', { className: 'item' }, t)) : [h('div', { className: 'item' }, none)];
-const go = (name) => { if (voice.active) voice.stop(); tab = name; editing = null; render(); scrollTo(0, 0); };
+const go = (name) => { taskMode = false; if (voice.active) voice.stop(); tab = name; editing = null; render(); scrollTo(0, 0); };
 const money = () => '£' + (kernel.state.spend || []).reduce((n, x) => n + x.amount, 0).toFixed(2);
 const when = (d) => d ? new Date(d).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
@@ -140,6 +140,17 @@ ICON.chart = svg('<path d="M5 20v-7M12 20V4M19 20V9"/>');
 
 const DONE = { 'task.add': 'Task added', 'task.edit': 'Task edited', 'task.complete': 'Task completed', 'task.reopen': 'Task reopened', 'task.delete': 'Task deleted',
   'memory.add': 'Memory saved', 'memory.edit': 'Memory corrected', 'memory.delete': 'Memory deleted', 'item.add': 'Entry added', 'item.delete': 'Entry deleted', 'spend.add': 'Expense logged' };
+// Task mode: whatever is typed in the box becomes a task.
+let taskMode = false;
+const asTask = () => taskMode || tab === 'ops';
+const paintBox = () => { $('#cmd').placeholder = asTask() ? 'Type a new task…' : 'Enter your instruction…'; };
+// focus() must run inside the tap itself, or iOS will not open the keyboard.
+const newTask = () => { taskMode = true; paintBox(); $('#cmd').focus(); };
+async function addTyped(text) {
+  if (kernel.state.halted) return;
+  await act('task.add', interpret(kernel.state, 'add task ' + text).action.payload);
+  taskMode = false;
+}
 const BARS = 31;
 function orbText() {
   const faults = kernel.state.events.some(e => e.status === 'quarantined');
@@ -192,10 +203,10 @@ function home() {
       panel('Operating mode', 'side', ...['STANDARD', 'EXECUTIVE', 'INTELLIGENCE', 'TACTICAL', 'FOCUS'].map((m, i) =>
         h('div', { className: 'md ' + (i ? 'off' : 'on'), title: i ? 'Not available yet' : 'Active' }, h('i'), m)))),
     h('div', { className: 'row2' },
-      panel('Mission / tasks', 'tasks', ...(tasks.length ? tasks.map(t => h('div', { className: 'tk' },
+      panel([h('span', {}, 'Mission / tasks'), h('button', { id: 'newtask', className: 'all add', onclick: newTask }, '＋ TASK')], 'tasks', ...(tasks.length ? tasks.map(t => h('div', { className: 'tk' },
         h('button', { className: 'tick' + (t.done ? ' done' : ''), 'aria-label': (t.done ? 'Reopen ' : 'Complete ') + t.title, onclick: () => guard(() => act(t.done ? 'task.reopen' : 'task.complete', { id: t.id })) }),
         h('span', {}, t.title), h('b', { className: t.done ? 'ok' : t.priority ? 'warn' : '' }, t.done ? 'DONE' : t.priority ? 'PRIORITY' : 'PENDING')))
-        : [h('button', { className: 'empty', onclick: () => go('ops') }, 'No tasks. Tap to add one.')])),
+        : [h('button', { className: 'empty', onclick: newTask }, 'No tasks. Tap to add one.')])),
       panel('Quick access', 'quick', h('div', { className: 'qg' }, quick('folder', 'FILES'), quick('globe', 'RESEARCH'), quick('chart', 'ANALYTICS'), quick('system', 'SETTINGS', () => go('system'))))),
     panel([h('span', {}, 'Activity feed'), h('button', { className: 'all', onclick: () => go('system') }, 'VIEW ALL →')], 'activity',
       ...(feed.length ? feed.map(a => h('div', { className: 'fd' }, h('small', {}, new Date(a.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })), h('i'), h('span', {}, a.what === 'event.done' ? DONE[a.detail.split(' ')[0]] || EVENTS[a.what] : EVENTS[a.what]))) : [h('div', { className: 'none' }, 'Nothing yet.')])),
@@ -208,7 +219,7 @@ function chatScreen() {
   return [card('Assistant communications', 'NO AI MODEL',
     h('div', { id: 'chatlog' }, h('div', { className: 'bubble' }, 'Ready. I follow set commands only: add task, complete, remember, brief me, list tasks.'),
       ...chat.map(m => h('div', { className: 'bubble' + (m.me ? ' user' : '') }, h('pre', {}, m.text)))),
-    h('button', { onclick: () => { answer('Brief me', briefing(kernel.state)); render(); } }, 'BRIEF ME'))];
+    h('button', { onclick: () => { if (kernel.state.settings.speak) voice.prime(); answer('Brief me', briefing(kernel.state)); render(); } }, 'BRIEF ME'))];
 }
 
 function diary() {
@@ -350,6 +361,7 @@ function render() {
   $('#nav').hidden = $('#chat').hidden = kernel.state.halted;
   for (const b of $('#nav').children) b.classList.toggle('on', b.dataset.tab === tab);
   drawWave();
+  paintBox();
 }
 
 function micState({ active, level, note, mode = '' }) {
@@ -369,7 +381,7 @@ const toggleVoice = async () => { if (voice.active) voice.stop(); else await sta
 for (const b of $('#nav').children) b.prepend(art(ICON[b.dataset.tab], 'ico'));
 for (const b of $('#nav').children) b.onclick = () => go(b.dataset.tab);
 $('#chatbtn').onclick = () => go('chat');
-$('#chatForm').onsubmit = (e) => { e.preventDefault(); const text = $('#cmd').value; $('#cmd').value = ''; if (text.trim()) { if (tab !== 'chat') go('chat'); guard(() => command(text)); } };
+$('#chatForm').onsubmit = (e) => { e.preventDefault(); if (kernel.state.settings.speak) voice.prime(); const text = $('#cmd').value; $('#cmd').value = ''; if (!text.trim()) return; if (asTask()) return guard(() => addTyped(text)); if (tab !== 'chat') go('chat'); guard(() => command(text)); };
 // Leaving the app ends the conversation.
 document.addEventListener('visibilitychange', () => { if (document.hidden && voice.active) voice.stop('Stopped: app left the foreground'); });
 addEventListener('pagehide', () => voice.stop());

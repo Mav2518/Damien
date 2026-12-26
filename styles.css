@@ -86,3 +86,4 @@ dialog{margin:auto;width:min(92vw,420px);padding:14px;background:#171b0f;color:v
 dialog::backdrop{background:#000c}
 [hidden]{display:none!important}
 #micnote{font-size:10px;color:var(--amber);margin:0 0 4px}
+.all.add{height:20px;padding:0 8px;border:1px solid #474d30;color:#a9c878}
